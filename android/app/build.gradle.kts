@@ -20,7 +20,7 @@ val releaseStoreFile = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
 val hasReleaseSigning = releaseStoreFile != null && file(releaseStoreFile).exists()
 
 android {
-    namespace = "`in`.org.aristo.shortlisted"
+    namespace = "com.theshortlisted.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

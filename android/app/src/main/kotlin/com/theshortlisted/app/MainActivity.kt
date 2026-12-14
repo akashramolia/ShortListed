@@ -1,4 +1,4 @@
-package `in`.org.aristo.shortlisted
+package com.theshortlisted.app
 
 import io.flutter.embedding.android.FlutterActivity
 
