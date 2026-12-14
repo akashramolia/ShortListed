@@ -64,6 +64,47 @@ Before publishing:
 * iOS: set your Team in Xcode. Bundle ID: `com.theshortlisted.app`.
 * Replace the default launcher icon (e.g. with the `flutter_launcher_icons` package).
 
+## Automatic builds (GitHub Actions)
+
+`.github/workflows/android-build.yml` builds a release **APK** and **App
+Bundle (.aab)** on every push to `main`, on pull requests, on `v*` tags and
+on demand (**Actions > Android build > Run workflow**, with an optional store
+URL). Each run runs `flutter analyze` and `flutter test` first, then uploads
+two downloadable artifacts: `shortlisted-apk` and `shortlisted-aab`.
+The build number is the run number, so every upload to Play is higher than the last.
+
+Pushing a tag such as `v1.0.1` also creates a GitHub Release with both files
+attached and uses `1.0.1` as the version name.
+
+### Signing for Google Play
+
+Without secrets the builds are signed with the debug key (fine to install and
+test, but Google Play rejects them). To sign properly:
+
+1. Create an upload keystore once and keep it safe (losing it means you need
+   Play support to reset the upload key):
+   ```bash
+   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA \
+     -keysize 2048 -validity 10000 -alias upload
+   ```
+2. In GitHub, go to **Settings > Secrets and variables > Actions** and add:
+
+   | Secret | Value |
+   | --- | --- |
+   | `ANDROID_KEYSTORE_BASE64` | output of `base64 -w0 upload-keystore.jks` (macOS: `base64 -i upload-keystore.jks`) |
+   | `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+   | `ANDROID_KEY_ALIAS` | `upload` (or the alias you chose) |
+   | `ANDROID_KEY_PASSWORD` | the key password |
+
+For local release builds, create `android/key.properties` (never commit it):
+
+```properties
+storeFile=/full/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
 ## Code map
 
 ```
