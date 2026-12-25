@@ -4,8 +4,11 @@ import 'package:provider/provider.dart';
 import '../api/api.dart';
 import '../models.dart';
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/shortlist_sheets.dart';
 
+/// Saved products, grouped by the customer's own categories.
 class ShortlistScreen extends StatefulWidget {
   const ShortlistScreen({super.key});
   @override
@@ -13,27 +16,31 @@ class ShortlistScreen extends StatefulWidget {
 }
 
 class _ShortlistScreenState extends State<ShortlistScreen> {
-  List<Product> _products = [];
+  static const _batch = 100; // The Store API's page limit.
+  Map<int, Product> _products = {};
   Set<int> _loadedIds = {};
   bool _loading = false;
   String? _error;
 
-  Future<void> _load(Set<int> ids) async {
-    if (ids.isEmpty) {
-      setState(() {
-        _products = [];
-        _loadedIds = {};
-      });
-      return;
-    }
-    setState(() => _loading = true);
+  Future<void> _load() async {
+    if (_loading) return;
+    final ids = context.read<ShortlistState>().ids.toList();
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final p = await Api.instance.products(include: ids.toList(), perPage: 100);
+      final found = <int, Product>{};
+      for (var i = 0; i < ids.length; i += _batch) {
+        final part = ids.skip(i).take(_batch).toList();
+        for (final p in await Api.instance.products(include: part, perPage: _batch)) {
+          found[p.id] = p;
+        }
+      }
       if (mounted) {
         setState(() {
-          _products = p;
-          _loadedIds = {...ids};
-          _error = null;
+          _products = found;
+          _loadedIds = ids.toSet();
         });
       }
     } catch (e) {
@@ -45,14 +52,27 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ids = context.watch<ShortlistState>().ids;
-    final visible = _products.where((p) => ids.contains(p.id)).toList();
-    if (!_loading && ids.difference(_loadedIds).isNotEmpty && _error == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _load({...ids}));
+    final list = context.watch<ShortlistState>();
+    final missing = list.ids.difference(_loadedIds).isNotEmpty;
+    if (missing && !_loading && _error == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
     }
+    final empty = list.ids.isEmpty && list.categories.isEmpty;
     return Scaffold(
-      appBar: AppBar(title: const Text('My Shortlist')),
-      body: ids.isEmpty
+      appBar: AppBar(
+        title: const Text('My Shortlist'),
+        actions: [
+          if (!empty)
+            IconButton(
+              tooltip: 'New category',
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: () => editCategory(context),
+            ),
+        ],
+      ),
+      body: empty
           ? const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
@@ -62,14 +82,97 @@ class _ShortlistScreenState extends State<ShortlistScreen> {
                 ),
               ),
             )
-          : _error != null && visible.isEmpty
-              ? ErrorRetry(_error!, () => _load({...ids}))
-              : visible.isEmpty
+          : missing && _error != null
+              ? ErrorRetry(_error!, _load)
+              : missing && _products.isEmpty
                   ? const Center(child: CircularProgressIndicator())
                   : RefreshIndicator(
-                      onRefresh: () => _load({...ids}),
-                      child: ProductGrid(visible),
+                      onRefresh: _load,
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          for (final c in list.categories) ..._section(list, c),
+                          ..._section(list, null),
+                          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                        ],
+                      ),
                     ),
     );
+  }
+
+  List<Widget> _section(ShortlistState list, ShortlistCategory? category) {
+    // Products the store no longer sells are left out.
+    final items = [for (final id in list.idsIn(category)) ?_products[id]];
+    if (category == null && items.isEmpty) return const [];
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 4, 0),
+          child: Row(children: [
+            Expanded(
+              child: Row(children: [
+                Flexible(
+                  child: Text(category?.name ?? otherSaved,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineSmall),
+                ),
+                const SizedBox(width: 10),
+                Text(itemCount(items.length),
+                    style: const TextStyle(fontSize: 12, color: Brand.muted)),
+              ]),
+            ),
+            if (category != null)
+              PopupMenuButton<void>(
+                tooltip: 'Options for ${category.name}',
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                      onTap: () => editCategory(context, category),
+                      child: const Text('Rename')),
+                  PopupMenuItem(
+                      onTap: () => deleteCategory(context, category),
+                      child: const Text('Delete')),
+                ],
+              ),
+          ]),
+        ),
+      ),
+      if (items.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+                'Nothing here yet. Save a piece to this category, or move one into it.',
+                style: TextStyle(color: Brand.muted)),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.all(12),
+          sliver: SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              // Square photo, then name and price at the phone's text size, then Move.
+              mainAxisExtent: (MediaQuery.sizeOf(context).width - 36) / 2 +
+                  MediaQuery.textScalerOf(context).scale(82) +
+                  66,
+            ),
+            itemCount: items.length,
+            itemBuilder: (_, i) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: ProductCard(items[i])),
+                TextButton.icon(
+                  onPressed: () => pickCategory(context, items[i].id),
+                  icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                  label: const Text('Move'),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
   }
 }

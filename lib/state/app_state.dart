@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -126,24 +128,101 @@ class AuthState extends ChangeNotifier {
   }
 }
 
-/// The customer's shortlist (wishlist), saved on the phone.
+/// The customer's shortlist (wishlist) and its categories, saved on the phone.
+/// A saved product without a category shows under "Other saved items".
 class ShortlistState extends ChangeNotifier {
-  final Set<int> ids = {};
+  final Set<int> ids = {}; // Oldest saved first.
+  final List<ShortlistCategory> categories = [];
+  final Map<int, String> _categoryOf = {}; // product id -> category id
+
   static const _k = 'shortlist';
+  static const _kCats = 'shortlist_categories';
+  static const nameMax = 40;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     ids.addAll((p.getStringList(_k) ?? []).map(int.parse));
+    final raw = p.getString(_kCats);
+    if (raw != null) {
+      final d = jsonDecode(raw) as Map<String, dynamic>;
+      categories.addAll([
+        for (final c in d['cats'] as List) ShortlistCategory(c['id'] as String, c['name'] as String)
+      ]);
+      (d['items'] as Map<String, dynamic>)
+          .forEach((id, cat) => _categoryOf[int.parse(id)] = cat as String);
+    }
     notifyListeners();
   }
 
   bool has(int id) => ids.contains(id);
 
-  Future<void> toggle(int id) async {
-    ids.contains(id) ? ids.remove(id) : ids.add(id);
+  ShortlistCategory? categoryOf(int productId) {
+    final id = _categoryOf[productId];
+    return categories.where((c) => c.id == id).firstOrNull;
+  }
+
+  /// Saved product ids in a category (null: without one), newest first.
+  List<int> idsIn(ShortlistCategory? category) =>
+      ids.toList().reversed.where((id) => categoryOf(id)?.id == category?.id).toList();
+
+  /// Saves or removes a product. Returns true when it is now saved.
+  Future<bool> toggle(int id) async {
+    final saved = !ids.remove(id);
+    saved ? ids.add(id) : _categoryOf.remove(id);
+    await _changed();
+    return saved;
+  }
+
+  Future<void> move(int productId, ShortlistCategory? category) {
+    category == null ? _categoryOf.remove(productId) : _categoryOf[productId] = category.id;
+    return _changed();
+  }
+
+  static String cleanName(String s) {
+    final n = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return n.characters.take(nameMax).toString();
+  }
+
+  ShortlistCategory? named(String name) {
+    final n = cleanName(name).toLowerCase();
+    return categories.where((c) => c.name.toLowerCase() == n).firstOrNull;
+  }
+
+  /// Creates a category, or returns the existing one with the same name.
+  Future<ShortlistCategory> create(String name) async {
+    final existing = named(name);
+    if (existing != null) return existing;
+    final c = ShortlistCategory(
+        'c${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}', cleanName(name));
+    categories.add(c);
+    await _changed();
+    return c;
+  }
+
+  Future<void> rename(ShortlistCategory category, String name) async {
+    final i = categories.indexWhere((c) => c.id == category.id);
+    if (i < 0) return;
+    categories[i] = ShortlistCategory(category.id, cleanName(name));
+    await _changed();
+  }
+
+  /// Deletes a category. Its products stay saved.
+  Future<void> delete(ShortlistCategory category) {
+    categories.removeWhere((c) => c.id == category.id);
+    _categoryOf.removeWhere((_, cat) => cat == category.id);
+    return _changed();
+  }
+
+  Future<void> _changed() async {
     notifyListeners();
+    final list = [for (final id in ids) '$id'];
+    final cats = jsonEncode({
+      'cats': [for (final c in categories) {'id': c.id, 'name': c.name}],
+      'items': {for (final e in _categoryOf.entries) '${e.key}': e.value},
+    });
     final p = await SharedPreferences.getInstance();
-    await p.setStringList(_k, ids.map((e) => e.toString()).toList());
+    await p.setStringList(_k, list);
+    await p.setString(_kCats, cats);
   }
 }
 

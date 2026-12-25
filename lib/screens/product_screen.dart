@@ -6,6 +6,8 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/reviews_section.dart';
+import '../widgets/shortlist_sheets.dart';
 import 'bag_screen.dart';
 
 class ProductScreen extends StatefulWidget {
@@ -138,7 +140,7 @@ class _ProductScreenState extends State<ProductScreen> {
           IconButton(
             icon: Icon(shortlisted ? Icons.favorite : Icons.favorite_border,
                 color: shortlisted ? Brand.red : null),
-            onPressed: () => context.read<ShortlistState>().toggle(p.id),
+            onPressed: () => toggleShortlist(context, p.id),
           ),
         ],
       ),
@@ -185,7 +187,7 @@ class _ProductScreenState extends State<ProductScreen> {
               const SizedBox(height: 4),
               Row(children: [
                 const Icon(Icons.star, size: 16, color: Brand.gold),
-                Text(' ${p.rating.toStringAsFixed(1)} (${p.reviewCount} reviews)',
+                Text(' ${p.rating.toStringAsFixed(1)} (${p.reviewCount} ${p.reviewCount == 1 ? 'review' : 'reviews'})',
                     style: const TextStyle(fontSize: 12, color: Brand.muted)),
               ]),
             ],
@@ -252,6 +254,7 @@ class _ProductScreenState extends State<ProductScreen> {
                 style: TextStyle(height: 1.5)),
           ],
         ),
+        ReviewsSection(p),
         if (_related.isNotEmpty) ...[
           const SectionTitle('You may also like'),
           SizedBox(
