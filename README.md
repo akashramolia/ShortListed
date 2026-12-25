@@ -9,8 +9,8 @@ Android and iOS shopping app for **The Short Listed** WooCommerce store
 | --- | --- |
 | Home | Banner carousel (or brand hero), welcome-offer strip with copy-code, category circles, Bestsellers (featured), New arrivals, On sale |
 | Shop | Search, category chips, sort (newest, popular, price, rating), endless scroll |
-| Product | Image gallery with zoom, sale badge, variant chips (size/colour), quantity, Add to bag / Buy now, related products |
-| Shortlist | Heart any product to save it (stored on the phone) |
+| Product | Image gallery with zoom, sale badge, variant chips (size/colour), quantity, Add to bag / Buy now, reviews, related products |
+| Shortlist | Heart any product to save it, pick or create a category (Wedding, Gifts...), see saved items by category, move, rename, delete (stored on the phone, separate from the website's wishlist) |
 | Bag | Bag-rewards progress bar (free shipping / % off / free gift), qty +/-, remove, coupons, one-tap welcome coupon, totals |
 | Checkout | Indian address form with state list and PIN validation, live shipping rates, payment methods for that address (COD is hidden for UP and Bihar by the store), order note |
 | Payment | Online payment opens the store's own payment page (e.g. Razorpay) in-app and returns to a Thank-you screen |
@@ -28,6 +28,11 @@ Android and iOS shopping app for **The Short Listed** WooCommerce store
   pay links and app settings (banners, rewards tiers, welcome coupon, COD
   states). Sign-in uses WordPress Application Passwords; signing out revokes
   the app's password. Login is rate-limited (8 tries / 15 min per IP).
+* **Reviews** (App API plugin 1.1.0 or later): only signed-in customers whose
+  order for that product is Processing or Completed can review it, once per
+  product. Each review waits under **Products > Reviews** in WP Admin and only
+  its author sees it until you approve it. With an older plugin the app shows
+  approved reviews and hides the review form.
 
 ## Store setup (one time)
 
@@ -115,8 +120,10 @@ lib/
   api/api.dart           HTTP client: Store API + sl-app plugin
   state/app_state.dart   bag, sign-in, shortlist, store settings
   widgets/common.dart    product card, price, rewards bar, helpers
+  widgets/shortlist_sheets.dart  save to category, new/rename/delete category
+  widgets/reviews_section.dart   review list and review form
   screens/               home, shop, product, shortlist, bag, checkout, payment, account
-test/app_test.dart       price parsing, rupee formatting, app start
+test/app_test.dart       price parsing, rupee formatting, app start, shortlist categories, reviews
 ```
 
 ## WordPress plugin

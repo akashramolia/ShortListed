@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       ShortListed App API
- * Description:       Backend for the ShortListed mobile app: sign-in, registration, order history, secure pay links and app settings (banners, bag rewards, welcome coupon, COD rules). Products, the bag and checkout use WooCommerce's built-in Store API.
- * Version:           1.0.0
+ * Description:       Backend for the ShortListed mobile app: sign-in, registration, order history, secure pay links, product reviews and app settings (banners, bag rewards, welcome coupon, COD rules). Products, the bag and checkout use WooCommerce's built-in Store API.
+ * Version:           1.1.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -64,6 +64,14 @@ add_action(
 		register_rest_route( $ns, '/logout', array( 'methods' => 'POST', 'callback' => 'sl_app_logout', 'permission_callback' => 'is_user_logged_in' ) );
 		register_rest_route( $ns, '/orders', array( 'methods' => 'GET', 'callback' => 'sl_app_orders', 'permission_callback' => 'is_user_logged_in' ) );
 		register_rest_route( $ns, '/pay-link', array( 'methods' => 'POST', 'callback' => 'sl_app_pay_link', 'permission_callback' => 'is_user_logged_in' ) );
+		register_rest_route(
+			$ns,
+			'/products/(?P<id>\d+)/reviews',
+			array(
+				array( 'methods' => 'GET', 'callback' => 'sl_app_reviews', 'permission_callback' => '__return_true' ),
+				array( 'methods' => 'POST', 'callback' => 'sl_app_add_review', 'permission_callback' => 'is_user_logged_in' ),
+			)
+		);
 	}
 );
 
@@ -315,3 +323,160 @@ add_action(
 	},
 	1
 );
+
+/* ------------------------------------------------------------------- reviews
+ * Only customers who bought the product can review it, once per product.
+ * Every review sent from the app waits for approval under Products > Reviews,
+ * and until then only its author gets it back. These rules are applied here
+ * too, so they hold in the app even without the Verified Reviews plugin.
+ */
+
+/** The product, or an error when it is not on sale or takes no reviews. */
+function sl_app_review_product( $id ) {
+	$product = wc_get_product( absint( $id ) );
+	if ( ! $product || 'publish' !== $product->get_status() || $product->is_type( 'variation' ) ) {
+		return new WP_Error( 'sl_app_product', __( 'Product not found.', 'sl-app' ), array( 'status' => 404 ) );
+	}
+	return $product;
+}
+
+/** The customer's own reviews of a product, waiting or approved. Rejected ones are left out. */
+function sl_app_own_reviews( $product_id, $user_id ) {
+	return get_comments(
+		array(
+			'post_id' => $product_id,
+			'user_id' => $user_id,
+			'type'    => 'review',
+			'status'  => 'all',
+			'orderby' => 'comment_date_gmt',
+			'order'   => 'DESC',
+		)
+	);
+}
+
+/** Why the current customer can or cannot review: ok, closed, sign_in, not_bought or already_reviewed. */
+function sl_app_review_state( $product_id ) {
+	$user_id = get_current_user_id();
+	if ( ! wc_reviews_enabled() || ! comments_open( $product_id ) ) {
+		return 'closed';
+	}
+	if ( ! $user_id ) {
+		return 'sign_in';
+	}
+	if ( sl_app_own_reviews( $product_id, $user_id ) ) {
+		return 'already_reviewed';
+	}
+	return wc_customer_bought_product( '', $user_id, $product_id ) ? 'ok' : 'not_bought';
+}
+
+function sl_app_review_data( WP_Comment $c ) {
+	return array(
+		'id'       => (int) $c->comment_ID,
+		'author'   => $c->comment_author,
+		'date'     => wp_date( wc_date_format(), strtotime( $c->comment_date_gmt . ' UTC' ) ),
+		'rating'   => (int) get_comment_meta( (int) $c->comment_ID, 'rating', true ),
+		'text'     => trim( wp_strip_all_tags( $c->comment_content ) ),
+		'verified' => wc_review_is_from_verified_owner( $c->comment_ID ),
+		'pending'  => '1' !== (string) $c->comment_approved,
+		'mine'     => get_current_user_id() > 0 && (int) $c->user_id === get_current_user_id(),
+	);
+}
+
+function sl_app_reviews( WP_REST_Request $req ) {
+	$product = sl_app_review_product( $req['id'] );
+	if ( is_wp_error( $product ) ) {
+		return $product;
+	}
+	$id       = $product->get_id();
+	$page     = max( 1, absint( $req->get_param( 'page' ) ) );
+	$per_page = 10;
+	$query    = new WP_Comment_Query();
+	$approved = $query->query(
+		array(
+			'post_id'       => $id,
+			'type'          => 'review',
+			'status'        => 'approve',
+			'orderby'       => array( 'comment_date_gmt' => 'DESC', 'comment_ID' => 'DESC' ),
+			'number'        => $per_page,
+			'offset'        => ( $page - 1 ) * $per_page,
+			'no_found_rows' => false,
+		)
+	);
+	$waiting = array();
+	if ( 1 === $page && is_user_logged_in() ) {
+		foreach ( sl_app_own_reviews( $id, get_current_user_id() ) as $c ) {
+			if ( '1' !== (string) $c->comment_approved ) {
+				$waiting[] = $c;
+			}
+		}
+	}
+
+	// The answer depends on who asks, so no page cache may keep it.
+	do_action( 'litespeed_control_set_nocache', 'ShortListed app reviews' );
+	$res = rest_ensure_response(
+		array(
+			'state'   => sl_app_review_state( $id ),
+			'average' => (float) $product->get_average_rating(),
+			'count'   => (int) $product->get_review_count(),
+			'pages'   => (int) $query->max_num_pages,
+			'reviews' => array_map( 'sl_app_review_data', array_merge( $waiting, $approved ) ),
+		)
+	);
+	$res->header( 'Cache-Control', 'no-store, private' );
+	return $res;
+}
+
+/** Keeps a new review waiting, whatever the store's comment settings say. Spam and trash verdicts stand. */
+function sl_app_hold_review( $approved ) {
+	return is_wp_error( $approved ) || in_array( $approved, array( 'spam', 'trash' ), true ) ? $approved : 0;
+}
+
+function sl_app_add_review( WP_REST_Request $req ) {
+	$product = sl_app_review_product( $req['id'] );
+	if ( is_wp_error( $product ) ) {
+		return $product;
+	}
+	$id     = $product->get_id();
+	$errors = array(
+		'closed'           => __( 'Reviews are closed for this product.', 'sl-app' ),
+		'not_bought'       => __( 'Only customers who have bought this product can review it.', 'sl-app' ),
+		'already_reviewed' => __( 'You have already reviewed this product.', 'sl-app' ),
+	);
+	$state  = sl_app_review_state( $id );
+	if ( isset( $errors[ $state ] ) ) {
+		return new WP_Error( 'sl_app_review_' . $state, $errors[ $state ], array( 'status' => 403 ) );
+	}
+	$rating = absint( $req->get_param( 'rating' ) );
+	$text   = sanitize_textarea_field( (string) $req->get_param( 'text' ) );
+	if ( $rating < 1 || $rating > 5 ) {
+		return new WP_Error( 'sl_app_review_rating', __( 'Please choose a star rating.', 'sl-app' ), array( 'status' => 400 ) );
+	}
+	if ( '' === $text ) {
+		return new WP_Error( 'sl_app_review_text', __( 'Please write a few words about the product.', 'sl-app' ), array( 'status' => 400 ) );
+	}
+
+	$user = wp_get_current_user();
+	add_filter( 'pre_comment_approved', 'sl_app_hold_review', 100 );
+	$comment_id = wp_new_comment(
+		wp_slash(
+			array(
+				'comment_post_ID'      => $id,
+				'comment_author'       => $user->display_name,
+				'comment_author_email' => $user->user_email,
+				'comment_author_url'   => '',
+				'comment_content'      => $text,
+				'comment_type'         => 'review',
+				'comment_parent'       => 0,
+				'user_id'              => $user->ID,
+				'comment_meta'         => array( 'rating' => $rating, 'verified' => 1 ),
+			)
+		),
+		true
+	);
+	remove_filter( 'pre_comment_approved', 'sl_app_hold_review', 100 );
+	if ( is_wp_error( $comment_id ) ) {
+		$status = (int) $comment_id->get_error_data();
+		return new WP_Error( $comment_id->get_error_code(), wp_strip_all_tags( $comment_id->get_error_message() ), array( 'status' => $status >= 400 ? $status : 400 ) );
+	}
+	return new WP_REST_Response( sl_app_review_data( get_comment( $comment_id ) ), 201 );
+}

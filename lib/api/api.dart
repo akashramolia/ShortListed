@@ -256,4 +256,26 @@ class Api {
     final data = await _send('GET', '/sl-app/v1/orders');
     return [for (final o in data as List) OrderSummary.fromJson(o)];
   }
+
+  /// Approved reviews, plus the customer's own waiting one on page 1.
+  Future<ReviewPage> reviews(Product product, {int page = 1}) async {
+    try {
+      return ReviewPage.fromJson(await _send('GET', '/sl-app/v1/products/${product.id}/reviews',
+          query: {'page': page}));
+    } on ApiException catch (e) {
+      if (e.code != 'rest_no_route') rethrow;
+    }
+    // Store plugin older than 1.1.0: show approved reviews, without writing.
+    const perPage = 10;
+    final data = await _send('GET', '/wc/store/v1/products/reviews',
+        query: {'product_id': product.id, 'page': page, 'per_page': perPage});
+    return ReviewPage(ReviewState.unavailable, product.rating, product.reviewCount,
+        (product.reviewCount / perPage).ceil(), [
+      for (final r in data as List) Review.fromStoreApi(r)
+    ]);
+  }
+
+  Future<Review> addReview(int productId, int rating, String text) async =>
+      Review.fromJson(await _send('POST', '/sl-app/v1/products/$productId/reviews',
+          body: {'rating': rating, 'text': text}));
 }

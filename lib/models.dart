@@ -549,3 +549,84 @@ const indianStates = <String, String>{
   'UT': 'Uttarakhand',
   'WB': 'West Bengal',
 };
+
+/// What the signed-in customer may do in a product's reviews.
+enum ReviewState {
+  ok,
+  closed,
+  signIn,
+  notBought,
+  alreadyReviewed,
+
+  /// The store's plugin is too old to take reviews from the app.
+  unavailable;
+
+  static ReviewState parse(String? s) => switch (s) {
+        'ok' => ok,
+        'sign_in' => signIn,
+        'not_bought' => notBought,
+        'already_reviewed' => alreadyReviewed,
+        'closed' => closed,
+        _ => unavailable,
+      };
+}
+
+class Review {
+  final int id;
+  final String author;
+  final String date;
+  final int rating;
+  final String text;
+  final bool verified;
+
+  /// Waiting for the store's approval. The store sends these only to their author.
+  final bool pending;
+  final bool mine;
+  Review(this.id, this.author, this.date, this.rating, this.text,
+      {this.verified = false, this.pending = false, this.mine = false});
+
+  factory Review.fromJson(Map<String, dynamic> j) => Review(
+        (j['id'] as num).toInt(),
+        stripHtml(j['author']?.toString()),
+        j['date']?.toString() ?? '',
+        (j['rating'] as num?)?.toInt() ?? 0,
+        stripHtml(j['text']?.toString()),
+        verified: j['verified'] == true,
+        pending: j['pending'] == true,
+        mine: j['mine'] == true,
+      );
+
+  /// A review from WooCommerce's own Store API, which lists approved ones only.
+  factory Review.fromStoreApi(Map<String, dynamic> j) => Review(
+        (j['id'] as num).toInt(),
+        stripHtml(j['reviewer']?.toString()),
+        j['formatted_date_created']?.toString() ?? '',
+        (j['rating'] as num?)?.toInt() ?? 0,
+        stripHtml(j['review']?.toString()),
+        verified: j['verified'] == true,
+      );
+}
+
+class ReviewPage {
+  final ReviewState state;
+  final double average;
+  final int count;
+  final int pages;
+  final List<Review> reviews;
+  ReviewPage(this.state, this.average, this.count, this.pages, this.reviews);
+
+  factory ReviewPage.fromJson(Map<String, dynamic> j) => ReviewPage(
+        ReviewState.parse(j['state']?.toString()),
+        (j['average'] as num?)?.toDouble() ?? 0,
+        (j['count'] as num?)?.toInt() ?? 0,
+        (j['pages'] as num?)?.toInt() ?? 1,
+        [for (final r in (j['reviews'] as List? ?? const [])) Review.fromJson(r)],
+      );
+}
+
+/// A group the customer made in their shortlist, such as "Wedding".
+class ShortlistCategory {
+  final String id;
+  final String name;
+  const ShortlistCategory(this.id, this.name);
+}

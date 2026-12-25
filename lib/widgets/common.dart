@@ -6,6 +6,7 @@ import '../models.dart';
 import '../screens/product_screen.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'shortlist_sheets.dart';
 
 String inr(double v) {
   final whole = v.round() == v;
@@ -134,7 +135,7 @@ class ProductCard extends StatelessWidget {
                     style: IconButton.styleFrom(backgroundColor: Colors.white70),
                     icon: Icon(shortlisted ? Icons.favorite : Icons.favorite_border,
                         size: 18, color: shortlisted ? Brand.red : Brand.ink),
-                    onPressed: () => context.read<ShortlistState>().toggle(product.id),
+                    onPressed: () => toggleShortlist(context, product.id),
                   ),
                 ),
               ]),
@@ -156,29 +157,6 @@ class ProductCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class ProductGrid extends StatelessWidget {
-  final List<Product> products;
-  final bool shrinkWrap;
-  const ProductGrid(this.products, {super.key, this.shrinkWrap = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: shrinkWrap,
-      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-      padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: .62,
-      ),
-      itemCount: products.length,
-      itemBuilder: (_, i) => ProductCard(products[i]),
     );
   }
 }
