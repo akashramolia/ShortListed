@@ -48,6 +48,7 @@ class _ShopScreenState extends State<ShopScreen> {
   bool _loading = false;
   bool _done = false;
   String? _error;
+  int _run = 0; // Drops answers that belong to an earlier search, category or sort.
 
   @override
   void initState() {
@@ -72,11 +73,14 @@ class _ShopScreenState extends State<ShopScreen> {
     _page = 1;
     _done = false;
     _error = null;
+    _loading = false;
+    _run++;
     _loadMore();
   }
 
   Future<void> _loadMore() async {
     if (_loading || _done) return;
+    final run = _run;
     setState(() => _loading = true);
     final s = _sorts[_sort]!;
     try {
@@ -90,16 +94,16 @@ class _ShopScreenState extends State<ShopScreen> {
         onSale: widget.onSale,
         featured: widget.featured,
       );
-      if (!mounted) return;
+      if (!mounted || run != _run) return;
       setState(() {
         _items.addAll(batch);
         _page++;
         _done = batch.length < 20;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && run == _run) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && run == _run) setState(() => _loading = false);
     }
   }
 

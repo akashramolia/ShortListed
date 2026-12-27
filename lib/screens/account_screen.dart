@@ -186,9 +186,8 @@ class _SignInState extends State<_SignIn> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => _WebPage(
-                      title: 'Reset password',
-                      url: '${AppConfig.storeUrl}/my-account/lost-password/'))),
+                  builder: (_) => const _WebPage(
+                      title: 'Reset password', url: AppConfig.lostPasswordUrl))),
               child: const Text('Forgot password?'),
             ),
           ),
