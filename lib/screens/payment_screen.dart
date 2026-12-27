@@ -56,6 +56,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
           leading: IconButton(
             icon: const Icon(Icons.close),
             onPressed: () async {
+              // Other store pages, such as password reset, have no order to keep.
+              if (widget.orderId == 0) return _finish(false);
               final leave = await showDialog<bool>(
                 context: context,
                 builder: (c) => AlertDialog(

@@ -6,6 +6,10 @@ class AppConfig {
     defaultValue: 'https://akshay.aristo.org.in',
   );
 
+  /// The store's own "Lost your password?" page. Update it if the address of
+  /// the My Account page changes in WooCommerce > Settings > Advanced.
+  static const String lostPasswordUrl = '$storeUrl/my-account-3/lost-password/';
+
   static const String storeName = 'The Short Listed';
 
   /// Shown on the bag and checkout when the companion plugin is not installed.
