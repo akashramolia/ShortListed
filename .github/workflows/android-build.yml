@@ -86,15 +86,20 @@ jobs:
         run: |
           ARGS=(--release --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}")
           if [ -n "$STORE_URL" ]; then ARGS+=(--dart-define=STORE_URL="$STORE_URL"); fi
-          flutter build apk "${ARGS[@]}"
-          flutter build appbundle "${ARGS[@]}"
+          # Pull requests: one APK for arm64 phones only, to save Actions minutes. main and tags: everything.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            flutter build apk "${ARGS[@]}" --target-platform android-arm64
+          else
+            flutter build apk "${ARGS[@]}"
+            flutter build appbundle "${ARGS[@]}"
+          fi
 
       - name: Rename outputs
         run: |
           mkdir -p dist
           BASE="shortlisted-${{ steps.version.outputs.name }}-${{ steps.version.outputs.number }}"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/$BASE.apk"
-          cp build/app/outputs/bundle/release/app-release.aab "dist/$BASE.aab"
+          if [ -f build/app/outputs/bundle/release/app-release.aab ]; then cp build/app/outputs/bundle/release/app-release.aab "dist/$BASE.aab"; fi
           ls -lh dist
 
       - name: Upload APK
@@ -105,6 +110,7 @@ jobs:
           retention-days: 30
 
       - name: Upload App Bundle
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: shortlisted-aab
