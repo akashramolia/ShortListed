@@ -29,7 +29,33 @@ env:
   FLUTTER_VERSION: '3.50.3'
 
 jobs:
+  # Analyze and tests run on every pull request and push to main, as before.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+  # The APK and App Bundle are built only when Akash asks (29 Dec 2026): Actions tab > Run workflow,
+  # or a v* tag. Not on pull requests or merges, to save Actions minutes.
   build:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,12 +75,6 @@ jobs:
 
       - name: Install packages
         run: flutter pub get
-
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-
-      - name: Test
-        run: flutter test
 
       - name: Set up release signing
         env:
@@ -86,20 +106,15 @@ jobs:
         run: |
           ARGS=(--release --build-name "${{ steps.version.outputs.name }}" --build-number "${{ steps.version.outputs.number }}")
           if [ -n "$STORE_URL" ]; then ARGS+=(--dart-define=STORE_URL="$STORE_URL"); fi
-          # Pull requests: one APK for arm64 phones only, to save Actions minutes. main and tags: everything.
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            flutter build apk "${ARGS[@]}" --target-platform android-arm64
-          else
-            flutter build apk "${ARGS[@]}"
-            flutter build appbundle "${ARGS[@]}"
-          fi
+          flutter build apk "${ARGS[@]}"
+          flutter build appbundle "${ARGS[@]}"
 
       - name: Rename outputs
         run: |
           mkdir -p dist
           BASE="shortlisted-${{ steps.version.outputs.name }}-${{ steps.version.outputs.number }}"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/$BASE.apk"
-          if [ -f build/app/outputs/bundle/release/app-release.aab ]; then cp build/app/outputs/bundle/release/app-release.aab "dist/$BASE.aab"; fi
+          cp build/app/outputs/bundle/release/app-release.aab "dist/$BASE.aab"
           ls -lh dist
 
       - name: Upload APK
@@ -110,7 +125,6 @@ jobs:
           retention-days: 30
 
       - name: Upload App Bundle
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: shortlisted-aab
